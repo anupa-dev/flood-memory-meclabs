@@ -62,7 +62,7 @@ with GIS layers and community reports, and shown to users on the map.
 | SRTM elevation (`USGS/SRTMGL1_003`) | Slope masking and `dem.tif` | Used |
 | OpenStreetMap (© OpenStreetMap contributors, ODbL) | Roads and waterways | Used |
 | NASA OPERA surface water products | Validation of our flood extents | Planned |
-| Community reports (photo, date, water level) | Ground-level evidence | [TODO: Anupa to confirm] |
+| Community reports (location, event year, water level, description, optional photo) | Ground-level evidence | Used |
 
 ## 5. Component details
 
@@ -205,16 +205,34 @@ box and a location summary panel. Flood PNG overlays use the bounds
 
 ### 5.4 Backend, database and reports (Anupa)
 
-**Backend (Flask API, `backend/app.py`).** A Python Flask server that serves the flood layers and
-GIS results to the Leaflet map and stores community reports. Flood polygons, roads and waterways
-are precomputed files (GeoJSON) served directly; the location summary is computed on request with
-GeoPandas and rasterio from those files and the SRTM elevation raster. Community reports (location,
-event year, water level, description, optional photo) are stored in SQLite, chosen over
-PostgreSQL/PostGIS because it needs no setup and the data volume is small; the schema maps directly
-to a PostGIS table if the project grows. New reports start as "pending" and appear on the map only
-after a team member approves them. Photos are limited to 6 MB and to jpg/png/webp.
-Endpoints: GET /api/floods?year=, /api/roads, /api/waterways, /api/summary?lat=&lon=,
-GET and POST /api/reports.
+A Python Flask API (`backend/app.py`), with CORS enabled, that serves the flood layers and
+GIS results to the Leaflet map and handles community reports.
+
+**Endpoints**
+
+| Endpoint | Returns or does |
+|---|---|
+| `GET /` | Project name and available flood years |
+| `GET /api/floods?year=YYYY` | Flood polygons (GeoJSON) for a year, with input validation |
+| `GET /api/roads` | Road layer |
+| `GET /api/waterways` | Waterway layer |
+| `GET /api/summary?lat=&lon=` | Elevation, distance to nearest waterway and nearby inundation per year; checks coverage area |
+| `GET /api/reports` | Community reports |
+| `POST /api/reports` | Submits a report: location, event year, water level, description, optional photo |
+
+**Data handling**
+
+- Flood polygons, roads and waterways are precomputed GeoJSON files, served directly.
+- The location summary is computed on request (GeoPandas, rasterio), based on Diya's
+  `location_summary()`.
+- Flood years are detected automatically from `data/flood_geojson/`.
+
+**Community reports**
+
+- Stored in SQLite, which needs no setup and suits the small data volume. The schema maps
+  directly to PostGIS if the project grows.
+- New reports are "pending" and appear on the map only after a team member approves them.
+- Photos must be jpg, png or webp, up to 6 MB.
 ## 6. Shared data conventions
 
 - Coordinate system: **EPSG:4326** (latitude/longitude) for all vector data.
@@ -230,7 +248,7 @@ GET and POST /api/reports.
 | Sentinel-1 radar | Sees through monsoon clouds, which optical satellites cannot, and is free |
 | Google Earth Engine | Handles large satellite datasets without downloading imagery; free for non-commercial use |
 | Baseline subtraction | Separates real flooding from rivers and backwaters that are always there |
-| PostgreSQL + PostGIS | Efficient storage and spatial queries on polygons |
+| SQLite | No setup needed and enough for the small volume of community reports |
 | GeoJSON | Simple, open format that works with GeoPandas, PostGIS and Leaflet |
 | Leaflet | Lightweight, open-source and beginner-friendly mapping |
 | OpenStreetMap | Free, open road and waterway data |
@@ -243,15 +261,16 @@ GET and POST /api/reports.
 - Run `git pull` before starting work each day.
 
 Repository layout (current):
-
-```
 gee/               Earth Engine script and notes
+gis/               GIS analysis script
+backend/           Flask API
 data/
   flood_geojson/   yearly flood polygons
   overlays/        PNG overlays
+  gis/             OSM extract, roads and waterways
   dem.tif          elevation
-```
-
+docs/              documentation
+requirements.txt   Python dependencies
 ## 9. Limitations
 
 - Radar can confuse smooth surfaces, radar shadow and wet paddy fields with floodwater.
@@ -276,4 +295,3 @@ data/
 2. Paste `gee/flood_extraction.js`, adjust the SETTINGS section, and click Run.
 3. Run the export tasks in the Tasks tab; files are saved to the Drive folder `FloodMemory`.
 
-**Other parts:** [TODO: each teammate adds their own setup steps here.]
