@@ -19,13 +19,13 @@ and reports.
 | Satellite processing | Google Earth Engine (JavaScript) | Extract yearly flood extent from radar | Niya |
 | Satellite data | Sentinel-1 radar (VV) | Detect surface water through cloud | Niya |
 | Supporting datasets | JRC Global Surface Water, SRTM | Remove permanent water and steep terrain; elevation | Niya |
-| Roads and waterways: OpenStreetMap (.pbf extract) via pyogrio; osmnx as fallback
-GIS analysis: Python, GeoPandas, Shapely, Rasterio | Diya |
+| Roads and waterways | OpenStreetMap (.pbf extract) via pyogrio; osmnx as fallback | Road and waterway layers | Diya |
+| GIS analysis | Python, GeoPandas, Shapely, Rasterio | Flood and road overlay, location summary | Diya |
 | Elevation | SRTM DEM (`dem.tif`) | Elevation at a location | Diya |
-| Frontend | [TODO: React or HTML/CSS/JS] | Search, timeline, layers, summary panel | Devika |
-| Interactive map | [TODO: Leaflet or Mapbox] | Show flood layers on a map | Devika |
-| Backend / API | Python, [TODO: Flask] | Serve data, handle community reports | Anupa |
-| Database | PostgreSQL + PostGIS | Store flood polygons and community reports | Anupa |
+| Frontend | HTML, CSS, vanilla JavaScript | Search, timeline, layers, summary panel | Devika |
+| Interactive map | Leaflet 1.9.4 | Show flood layers on a map | Devika |
+| Backend / API | Python, Flask | Serve data, handle community reports | Anupa |
+| Database | SQLite | Store community reports | Anupa |
 | Dev tools | VS Code, Git, GitHub | Coding, version control, pull requests | All |
 | Optional AI/ML | Not implemented | Flood classification, clustering, photo analysis | Future work |
 
@@ -38,10 +38,10 @@ Satellite Data (Sentinel-1)
 Flood / Water Detection (Google Earth Engine)
         |
         v
-Historical Flood Database (GeoJSON -> PostGIS)
+Historical Flood Data (yearly GeoJSON files)
         |
         v
-GIS Layers: Roads + Buildings + Waterways + Elevation  <--  Community Ground Reports
+GIS Layers: Roads + Waterways + Elevation  <--  Community Ground Reports (SQLite)
         |
         v
 Flood Memory Map (API + web frontend)
@@ -50,8 +50,8 @@ Flood Memory Map (API + web frontend)
 Residents, Local Governments, Researchers
 ```
 
-In short: radar images become yearly flood polygons, which are stored in the database, combined
-with GIS layers and community reports, and shown to users on the map.
+In short: radar images become yearly flood polygons, which are saved as files, combined with
+GIS layers and community reports, and shown to users on the map.
 
 ## 4. Data sources
 
@@ -94,7 +94,7 @@ Outputs:
 
 | Output | Format | Used by |
 |---|---|---|
-| `flood_YYYY.geojson` | Vector polygons, EPSG:4326 | GIS analysis, PostGIS |
+| `flood_YYYY.geojson` | Vector polygons, EPSG:4326 | GIS analysis, Flask API |
 | `flood_YYYY.png` | Transparent map overlay | Leaflet `imageOverlay` |
 | `flood_YYYY.tif` | Raster backup | Reference |
 | `dem.tif` | SRTM elevation, 30 m | GIS analysis |
@@ -115,7 +115,7 @@ Outputs:
 
 **Inputs**
 
-- Flood polygons: `flood_2018.geojson` to `flood_2025.geojson` (8 years), EPSG:4326, in `data/flood_geojson/`
+- Flood polygons: `flood_2018/2019/2021.geojson`, EPSG:4326 (from `data/flood_geojson/`)
 - Elevation: `data/dem.tif`, SRTM 30 m GeoTIFF, EPSG:4326
 - Roads and waterways: `data/gis/osm.pbf`, a BBBike extract of OpenStreetMap data
 
@@ -126,40 +126,25 @@ Outputs:
    (true/false), `near_<year>` (within 100 m) and `flooded_m_<year>` (metres flooded).
 3. `location_summary(lat, lon)` returns elevation, distance to the nearest waterway, and for
    each year whether inundation was seen within 500 m, how far away, and metres of flooded road.
-4. The script reads every `flood_*.geojson` in the flood folder automatically, so adding a
-   year needs no code change.
 
 **Coordinate systems and formats**
 
 - Exchange format: GeoJSON in EPSG:4326, directly loadable in Leaflet.
 - Calculations are reprojected to EPSG:32643 (UTM zone 43N) so distances are in metres.
-- Summary output: JSON for the Flask API and database.
+- Summary output: JSON for the Flask API.
 
-**Outputs** (written to `data/gis/`)
+**Outputs** (the script writes to `out/`; results are stored in `data/gis/`)
 
 - `roads.geojson` (3,419 road segments)
 - `waterways.geojson` (298 waterway segments)
-- `roads_flood_by_year.geojson` (roads with flood attributes for 2018 to 2025)
-- `location_summary_example.json` (format reference for the API; `years_checked: 8`)
-
-**Results (flooded roads per year)**
-
-| Year | Road segments | Flooded length (km) |
-|---|---|---|
-| 2018 | 66 | 10.9 |
-| 2019 | 4 | 0.1 |
-| 2020 (provisional) | 52 | 6.7 |
-| 2021 | 4  | 0.5 |
-| 2022 | 15 | 1.2 |
-| 2023 | 13 | 0.6 |
-| 2024 (provisional) | 49 | 5.5 |
-| 2025 | 40 | 3.6 |
+- `roads_flood_by_year.geojson` (roads with flood attributes per year)
+- `location_summary_example.json` (format reference for the API)
 
 **Interfaces with the team**
 
 - Niya to Diya: flood GeoJSON and `dem.tif`
 - Diya to Devika: `roads_flood_by_year.geojson` and `waterways.geojson` (map layers)
-- Diya to Anupa: `location_summary_example.json` and `location_summary()` (API/database)
+- Diya to Anupa: `location_summary_example.json` and `location_summary()` (API)
 
 **Area covered**
 
@@ -169,14 +154,11 @@ N 9.70).
 
 **How to run**
 
-1. `pip install osmnx geopandas rasterio shapely`
-2. Check the path settings at the top of `gis/diya_gis_analysis.py` match the repo:
-   `FLOOD_DIR = "data/flood_geojson"`, `DEM_PATH = "data/dem.tif"`,
-   `OSM_FILE = "data/gis/osm.pbf"`, `OUT = "data/gis"`
+1. `pip install -r requirements.txt` (includes osmnx, geopandas, rasterio, shapely, pyogrio)
+2. In `gis/diya_gis_analysis.py`, check the path settings at the top match the repo:
+   `FLOOD_DIR = "data/flood_geojson"`, `DEM_PATH = "data/dem.tif"`, `OSM_FILE = "data/gis/osm.pbf"`
 3. From the repo root run: `python gis/diya_gis_analysis.py`
-4. Results are written to `data/gis/`.
-5. After any change to the flood files, run the script again and commit the regenerated
-   files in `data/gis/`.
+4. Results are written to `out/`.
 
 **Design decisions**
 
@@ -188,9 +170,7 @@ N 9.70).
 **Limitations**
 
 - OSM road data may be incomplete.
-- One area (Alappuzha / Kuttanad); the road coverage is smaller than the flood extraction area.
-- Flood years 2020 and 2024 are provisional until the flood dates are confirmed; re-run the
-  script if they change.
+- Only 3 years (2018, 2019, 2021) and one area (Alappuzha / Kuttanad).
 - Results depend on the satellite extraction and are not formally validated.
 - Elevation is sampled at a single point, not an area summary.
 - No buildings layer yet.
@@ -199,9 +179,20 @@ N 9.70).
 
 ### 5.3 Frontend and map (Devika)
 
-[TODO: Devika to confirm.] Planned: Leaflet map, year timeline slider, layer toggles, search
-box and a location summary panel. Flood PNG overlays use the bounds
-`[[9.25, 76.25], [9.70, 76.60]]`.
+- **Frontend:** Plain HTML, CSS and vanilla JavaScript, with no framework or build step.
+- **Map library:** Leaflet 1.9.4, with MapTiler Streets (falling back to Esri) and Esri World
+  Imagery basemaps.
+- **Features built:** Kerala place search, year timeline slider, road, waterway and basemap
+  toggles, location summary panel, two-year comparison, community report form and markers,
+  and a responsive layout.
+- **How flood layers are shown:** PNG overlay, falling back to a GeoJSON layer if the PNG is
+  missing.
+- **Data source:** Flask backend API (`http://127.0.0.1:5000`). The frontend does not read
+  `data/` directly.
+- **How to run:** See section 11.
+- **Limitations / still planned:** Flood data covers only the Kuttanad area. The backend must
+  be running. Search uses the rate-limited public Nominatim service. The MapTiler key is
+  hard-coded and should be restricted before deployment. A region switcher is not built yet.
 
 ### 5.4 Backend, database and reports (Anupa)
 
@@ -214,6 +205,7 @@ GIS results to the Leaflet map and handles community reports.
 |---|---|
 | `GET /` | Project name and available flood years |
 | `GET /api/floods?year=YYYY` | Flood polygons (GeoJSON) for a year, with input validation |
+| `GET /api/overlays/<year>.png` | Flood map overlay for a year |
 | `GET /api/roads` | Road layer |
 | `GET /api/waterways` | Waterway layer |
 | `GET /api/summary?lat=&lon=` | Elevation, distance to nearest waterway and nearby inundation per year; checks coverage area |
@@ -233,6 +225,7 @@ GIS results to the Leaflet map and handles community reports.
   directly to PostGIS if the project grows.
 - New reports are "pending" and appear on the map only after a team member approves them.
 - Photos must be jpg, png or webp, up to 6 MB.
+
 ## 6. Shared data conventions
 
 - Coordinate system: **EPSG:4326** (latitude/longitude) for all vector data.
@@ -249,7 +242,7 @@ GIS results to the Leaflet map and handles community reports.
 | Google Earth Engine | Handles large satellite datasets without downloading imagery; free for non-commercial use |
 | Baseline subtraction | Separates real flooding from rivers and backwaters that are always there |
 | SQLite | No setup needed and enough for the small volume of community reports |
-| GeoJSON | Simple, open format that works with GeoPandas, PostGIS and Leaflet |
+| GeoJSON | Simple, open format that works with GeoPandas, Flask and Leaflet |
 | Leaflet | Lightweight, open-source and beginner-friendly mapping |
 | OpenStreetMap | Free, open road and waterway data |
 
@@ -261,9 +254,12 @@ GIS results to the Leaflet map and handles community reports.
 - Run `git pull` before starting work each day.
 
 Repository layout (current):
+
+```
 gee/               Earth Engine script and notes
 gis/               GIS analysis script
 backend/           Flask API
+frontend/          web app (HTML, CSS, JavaScript)
 data/
   flood_geojson/   yearly flood polygons
   overlays/        PNG overlays
@@ -271,6 +267,8 @@ data/
   dem.tif          elevation
 docs/              documentation
 requirements.txt   Python dependencies
+```
+
 ## 9. Limitations
 
 - Radar can confuse smooth surfaces, radar shadow and wet paddy fields with floodwater.
@@ -295,3 +293,13 @@ requirements.txt   Python dependencies
 2. Paste `gee/flood_extraction.js`, adjust the SETTINGS section, and click Run.
 3. Run the export tasks in the Tasks tab; files are saved to the Drive folder `FloodMemory`.
 
+**GIS analysis (Diya):** see section 5.2.
+
+**Backend (Anupa):**
+1. From the repo root, run `pip install -r requirements.txt`.
+2. Run `cd backend && python app.py`.
+
+**Frontend (Devika):**
+1. Keep the backend running.
+2. In a second terminal, from the repo root, run `cd frontend && python -m http.server 5500`.
+3. Open http://localhost:5500 (an internet connection is needed).
